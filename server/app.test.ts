@@ -4,9 +4,15 @@ import http from 'http';
 import { EventEmitter } from 'events';
 import fs from 'fs';
 import path from 'path';
+import { ThinkingLevel } from '@google/genai';
 import { createApp } from './app';
 import apiIndexHandler from '../api/index';
 import catchAllHandler, { normalizeVercelCatchAllUrl } from '../api/[...slug]';
+import {
+  buildGeminiThinkingConfig,
+  extractCandidateLookupTerms,
+  resolveFastDictionaryGrounding,
+} from './aiPerformance';
 import { formatHttpErrorMessage } from '../src/services/apiClient';
 
 function createMockRes() {
@@ -286,4 +292,119 @@ test('api/index handles Vercel __vercel_path rewrites and vercel.json routes all
     assert.doesNotThrow(() => JSON.parse(res.body));
   }
 });
+
+test('AI grounding helpers prioritize real target words, enforce time budget, and set low-latency thinkingLevel', async () => {
+  const candidates = extractCandidateLookupTerms(
+    'Apa perbedaan sinonim kata "pintar" dan "bijaksana" beserta contohnya?'
+  );
+  assert.deepEqual(candidates, ['pintar', 'bijaksana']);
+
+  // Verify slow external lookups are strictly capped by maxBudgetMs without stalling
+  const startedAt = Date.now();
+  const slowResult = await resolveFastDictionaryGrounding(
+    ['lambat'],
+    () =>
+      new Promise((resolve) => {
+        const t = setTimeout(() => resolve(null), 400);
+        t.unref();
+      }),
+    80
+  );
+  const elapsed = Date.now() - startedAt;
+  assert.equal(slowResult, null);
+  assert.ok(elapsed < 250, `Expected time-capped grounding (<250ms), got ${elapsed}ms`);
+
+  // Verify parallel lookup returns the found entry promptly even when the other candidate fails slowly
+  const parallelFound = await resolveFastDictionaryGrounding(
+    ['tidak-ada', 'karunia'],
+    async (word) => {
+      if (word === 'tidak-ada') {
+        return {
+          status: 'not_found',
+          query: word,
+          entry: null,
+          suggestions: [],
+          message: '',
+          source: {
+            providerId: 'kamusdaring',
+            providerName: 'KamusDaringProvider',
+            displayName: 'KamusDaring',
+            sourceUrl: 'https://kamusdaring.web.id',
+            apiUrl: 'https://kamusdaring.web.id/v1',
+            docsUrl: 'https://kamusdaring.web.id/v1/docs',
+            isOfficialBadanBahasa: false,
+            disclaimer: '',
+          },
+          cacheStatus: 'fresh',
+        };
+      }
+      return {
+        status: 'found',
+        query: word,
+        entry: {
+          headword: 'karunia',
+          slug: 'karunia',
+          syllables: 'ka·ru·ni·a',
+          pronunciation: null,
+          etymology: null,
+          rootWord: null,
+          wordClasses: ['nomina'],
+          domains: [],
+          registers: [],
+          originLanguages: [],
+          senses: [
+            {
+              number: 1,
+              wordClass: 'nomina',
+              domain: null,
+              definition: 'pemberian dari Tuhan',
+              examples: [],
+            },
+          ],
+          relations: [],
+          rhymes: [],
+          synonyms: [],
+          correction: null,
+          meta: null,
+          source: {
+            providerId: 'kamusdaring',
+            providerName: 'KamusDaringProvider',
+            displayName: 'KamusDaring',
+            sourceUrl: 'https://kamusdaring.web.id',
+            apiUrl: 'https://kamusdaring.web.id/v1',
+            docsUrl: 'https://kamusdaring.web.id/v1/docs',
+            isOfficialBadanBahasa: false,
+            disclaimer: '',
+          },
+          retrievedAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          cacheHit: false,
+        },
+        suggestions: [],
+        message: '',
+        source: {
+          providerId: 'kamusdaring',
+          providerName: 'KamusDaringProvider',
+          displayName: 'KamusDaring',
+          sourceUrl: 'https://kamusdaring.web.id',
+          apiUrl: 'https://kamusdaring.web.id/v1',
+          docsUrl: 'https://kamusdaring.web.id/v1/docs',
+          isOfficialBadanBahasa: false,
+          disclaimer: '',
+        },
+        cacheStatus: 'fresh',
+      };
+    },
+    300
+  );
+  assert.equal(parallelFound?.headword, 'karunia');
+
+  assert.deepEqual(buildGeminiThinkingConfig('gemini-4-hydrogen'), {
+    thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+  });
+  assert.deepEqual(buildGeminiThinkingConfig('gemini-3.1-flash-lite'), {
+    thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+  });
+});
+
 

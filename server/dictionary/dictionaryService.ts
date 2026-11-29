@@ -273,6 +273,7 @@ export class DictionaryService {
     rawQueryOrSlug: string,
     opts?: {
       settings?: Partial<ExternalDictionarySettings>;
+      timeoutMs?: number;
     }
   ): Promise<DictionaryLookupOutcome> {
     const cleanQuery = normalizeSearchQuery(rawQueryOrSlug);
@@ -382,7 +383,10 @@ export class DictionaryService {
       }
 
       this.upstreamCalls += 1;
-      const wordRes = await provider.getWord(slug, { etag: staleCached?.etag });
+      const wordRes = await provider.getWord(slug, {
+        etag: staleCached?.etag,
+        timeoutMs: opts?.timeoutMs,
+      });
       this.updateRateState(wordRes);
 
       if (wordRes.kind === 'not_modified' && staleCached?.entry) {
@@ -500,7 +504,10 @@ export class DictionaryService {
       let suggestions: DictionarySearchItem[] = [];
       if (searchGate.allowed) {
         this.upstreamCalls += 1;
-        const searchRes = await provider.search(cleanQuery, { limit: 6 });
+        const searchRes = await provider.search(cleanQuery, {
+          limit: 6,
+          timeoutMs: opts?.timeoutMs,
+        });
         this.updateRateState(searchRes);
         if (searchRes.kind === 'ok') {
           suggestions = searchRes.items;
@@ -515,7 +522,9 @@ export class DictionaryService {
             const detailGate = this.checkAndRecordRateLimit(provider.config.rateLimitPerMinute);
             if (detailGate.allowed) {
               this.upstreamCalls += 1;
-              const detailRes = await provider.getWord(exactCandidate.slug);
+              const detailRes = await provider.getWord(exactCandidate.slug, {
+                timeoutMs: opts?.timeoutMs,
+              });
               this.updateRateState(detailRes);
               if (detailRes.kind === 'found' && detailRes.entry) {
                 const expiresAtMs = nowMs + configuredTtlMs;
