@@ -1,0 +1,6 @@
+{
+  "name": "EduZone KAMUS",
+  "description": "Kamus Bahasa Indonesia cerdas, pusat pembelajaran kosakata, permainan edukatif, dan asisten bahasa berbasis AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

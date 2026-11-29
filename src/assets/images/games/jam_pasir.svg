@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" width="640" height="380">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FEF3C7"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="380" rx="16" fill="url(#sky)"/>
+  
+    <rect x="220" y="55" width="200" height="18" rx="6" fill="#78350F"/>
+    <rect x="220" y="307" width="200" height="18" rx="6" fill="#78350F"/>
+    <rect x="238" y="73" width="12" height="234" fill="#92400E"/>
+    <rect x="390" y="73" width="12" height="234" fill="#92400E"/>
+    <path d="M256 73 L384 73 C384 145 332 175 320 190 C308 175 256 145 256 73 Z" fill="#E0F2FE" stroke="#64748B" stroke-width="3"/>
+    <path d="M256 307 L384 307 C384 235 332 205 320 190 C308 205 256 235 256 307 Z" fill="#E0F2FE" stroke="#64748B" stroke-width="3"/>
+    <path d="M274 125 L366 125 C355 155 328 175 320 185 C312 175 285 155 274 125 Z" fill="#D97706"/>
+    <line x1="320" y1="188" x2="320" y2="262" stroke="#D97706" stroke-width="4" stroke-dasharray="6 4"/>
+    <path d="M266 305 L374 305 C365 270 335 255 320 250 C305 255 275 270 266 305 Z" fill="#F59E0B"/>
+  
+</svg>

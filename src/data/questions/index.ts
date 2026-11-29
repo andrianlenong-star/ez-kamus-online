@@ -1,0 +1,42 @@
+import { GAME_01_TEBAK_ARTI_QUESTIONS } from './game01TebakArti.js';
+import { GAME_02_TEBAK_GAMBAR_QUESTIONS } from './game02TebakGambar.js';
+import { GAME_03_SINONIM_QUESTIONS } from './game03Sinonim.js';
+import { GAME_04_ANTONIM_QUESTIONS } from './game04Antonim.js';
+import { GAME_05_KATA_BAKU_QUESTIONS } from './game05KataBaku.js';
+import { GAME_06_SUSUN_HURUF_QUESTIONS } from './game06SusunHuruf.js';
+import { GAME_07_LENGKAPI_KALIMAT_QUESTIONS } from './game07LengkapiKalimat.js';
+import { GAME_08_TEBAK_PARAGRAF_QUESTIONS } from './game08TebakParagraf.js';
+import type { GameQuestionFull, GameType } from '../../types/kamus.js';
+
+export const ALL_SEED_GAME_QUESTIONS: GameQuestionFull[] = [
+  ...GAME_01_TEBAK_ARTI_QUESTIONS,
+  ...GAME_02_TEBAK_GAMBAR_QUESTIONS,
+  ...GAME_03_SINONIM_QUESTIONS,
+  ...GAME_04_ANTONIM_QUESTIONS,
+  ...GAME_05_KATA_BAKU_QUESTIONS,
+  ...GAME_06_SUSUN_HURUF_QUESTIONS,
+  ...GAME_07_LENGKAPI_KALIMAT_QUESTIONS,
+  ...GAME_08_TEBAK_PARAGRAF_QUESTIONS,
+];
+
+export const SEED_QUESTIONS_BY_GAME: Record<GameType, GameQuestionFull[]> = {
+  tebak_arti: GAME_01_TEBAK_ARTI_QUESTIONS,
+  tebak_gambar: GAME_02_TEBAK_GAMBAR_QUESTIONS,
+  sinonim_challenge: GAME_03_SINONIM_QUESTIONS,
+  antonim_challenge: GAME_04_ANTONIM_QUESTIONS,
+  kata_baku: GAME_05_KATA_BAKU_QUESTIONS,
+  susun_huruf: GAME_06_SUSUN_HURUF_QUESTIONS,
+  lengkapi_kalimat: GAME_07_LENGKAPI_KALIMAT_QUESTIONS,
+  tebak_paragraf: GAME_08_TEBAK_PARAGRAF_QUESTIONS,
+};
+
+export {
+  GAME_01_TEBAK_ARTI_QUESTIONS,
+  GAME_02_TEBAK_GAMBAR_QUESTIONS,
+  GAME_03_SINONIM_QUESTIONS,
+  GAME_04_ANTONIM_QUESTIONS,
+  GAME_05_KATA_BAKU_QUESTIONS,
+  GAME_06_SUSUN_HURUF_QUESTIONS,
+  GAME_07_LENGKAPI_KALIMAT_QUESTIONS,
+  GAME_08_TEBAK_PARAGRAF_QUESTIONS,
+};

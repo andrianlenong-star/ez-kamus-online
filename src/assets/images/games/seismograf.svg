@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" width="640" height="380">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#E2E8F0"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="380" rx="16" fill="url(#sky)"/>
+  
+    <rect x="175" y="110" width="290" height="160" rx="12" fill="#FFFFFF" stroke="#334155" stroke-width="5"/>
+    <polyline points="195,190 235,190 255,145 275,240 295,125 315,255 335,155 355,215 375,190 445,190" fill="none" stroke="#DC2626" stroke-width="5"/>
+  
+</svg>
