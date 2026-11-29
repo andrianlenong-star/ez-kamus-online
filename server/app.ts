@@ -606,7 +606,15 @@ export function createApp(): Express {
       : { ready: true };
     const envAppUrl = (process.env.APP_URL || process.env.APP_BASE_URL || '').trim();
     const forwardedHost = (req.get('x-forwarded-host') || req.get('host') || '').trim();
-    const forwardedProto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    let rawProto = req.get('x-forwarded-proto') || '';
+    if (!rawProto) {
+      try {
+        rawProto = req.protocol || 'https';
+      } catch {
+        rawProto = 'https';
+      }
+    }
+    const forwardedProto = rawProto.split(',')[0].trim() || 'https';
     const candidateUrls = [
       envAppUrl,
       forwardedHost ? `${forwardedProto}://${forwardedHost}` : '',

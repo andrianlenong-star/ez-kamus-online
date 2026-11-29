@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'http';
 import { EventEmitter } from 'events';
+import fs from 'fs';
+import path from 'path';
 import { createApp } from './app';
+import apiIndexHandler from '../api/index';
 import catchAllHandler, { normalizeVercelCatchAllUrl } from '../api/[...slug]';
 import { formatHttpErrorMessage } from '../src/services/apiClient';
 
@@ -247,3 +250,40 @@ test('Word suggestions routes return 410 Gone and game questions omit correctAns
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('api/index handles Vercel __vercel_path rewrites and vercel.json routes all /api/* traffic to /api/index', async () => {
+  const vercelJsonRaw = fs.readFileSync(path.resolve(process.cwd(), 'vercel.json'), 'utf8');
+  const vercelConfig = JSON.parse(vercelJsonRaw) as {
+    rewrites: Array<{ source: string; destination: string }>;
+  };
+  assert.ok(
+    vercelConfig.rewrites.some(
+      (r) => r.source === '/api/(.*)' && r.destination === '/api/index?__vercel_path=$1'
+    ),
+    'vercel.json must rewrite /api/(.*) to /api/index?__vercel_path=$1'
+  );
+  assert.ok(
+    vercelConfig.rewrites.some((r) => r.destination === '/index.html' && r.source.includes('?!api')),
+    'vercel.json SPA fallback must exclude /api'
+  );
+
+  for (const [rawUrl, query] of [
+    ['/api/index?__vercel_path=status', { __vercel_path: 'status' }],
+    ['/api/index?__vercel_path=vocabulary&type=sinonim', { __vercel_path: 'vocabulary', type: 'sinonim' }],
+    ['/api/index?__vercel_path=learning&moduleCode=A', { __vercel_path: 'learning', moduleCode: 'A' }],
+    ['/api/index?__vercel_path=games/leaderboard', { __vercel_path: 'games/leaderboard' }],
+    ['/api/index?__vercel_path=categories', { __vercel_path: 'categories' }],
+  ] as const) {
+    const req = Object.assign(new EventEmitter(), {
+      method: 'GET',
+      url: rawUrl,
+      query,
+      headers: {},
+    });
+    const res = createMockRes();
+    await apiIndexHandler(req as never, res as never);
+    assert.equal(res.statusCode, 200, `Expected 200 for ${rawUrl}, got ${res.statusCode}: ${res.body}`);
+    assert.doesNotThrow(() => JSON.parse(res.body));
+  }
+});
+

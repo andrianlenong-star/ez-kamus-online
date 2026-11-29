@@ -27,6 +27,50 @@ export function createDictionaryRouter(deps: DictionaryControllerDeps): Router {
   const router = Router();
   const { dictionaryService, getSettings, recordSearchTerm } = deps;
 
+  router.get('/', async (req: Request, res: Response) => {
+    const action = String(req.query.action || '').trim().toLowerCase();
+    const q = String(req.query.q || '').trim();
+    const slugOrWord = String(req.query.slug || req.query.word || '').trim();
+
+    if (action === 'featured') {
+      req.url = '/featured';
+      router(req, res, () => {
+        res.status(200).json({ popularQueries: [], dailyEntry: null, status: 'not_found' });
+      });
+      return;
+    }
+    if (action === 'suggest') {
+      req.url = `/suggest?q=${encodeURIComponent(q)}`;
+      router(req, res, () => {
+        res.status(200).json({ suggestions: [], didYouMean: [] });
+      });
+      return;
+    }
+    if (slugOrWord && !q) {
+      req.url = `/words/${encodeURIComponent(slugOrWord)}`;
+      router(req, res, () => {
+        res.status(404).json({ status: 'not_found', entry: null });
+      });
+      return;
+    }
+    if (q) {
+      const limit = String(req.query.limit || '8');
+      req.url = `/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}`;
+      router(req, res, () => {
+        res.status(200).json({ status: 'not_found', query: q, items: [], entry: null });
+      });
+      return;
+    }
+
+    res.status(200).json({
+      status: 'not_found',
+      query: '',
+      items: [],
+      entry: null,
+      message: 'Masukkan kata kunci pencarian pada parameter q.',
+    });
+  });
+
   router.get('/search', async (req: Request, res: Response) => {
     try {
       const q = String(req.query.q || '');
