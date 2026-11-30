@@ -14,7 +14,19 @@
       "destination": "/api/index?__vercel_path=$1"
     },
     {
-      "source": "/((?!api(?:/|$)).*)",
+      "source": "/robots.txt",
+      "destination": "/api/index?__vercel_path=robots.txt"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/index?__vercel_path=sitemap.xml"
+    },
+    {
+      "source": "/(google[a-zA-Z0-9_-]+\\.html)",
+      "destination": "/api/index?__vercel_path=$1"
+    },
+    {
+      "source": "/((?!api(?:/|$)|robots\\.txt$|sitemap\\.xml$|google[a-zA-Z0-9_-]+\\.html$).*)",
       "destination": "/index.html"
     }
   ]

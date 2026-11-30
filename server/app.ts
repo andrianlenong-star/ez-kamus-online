@@ -115,6 +115,12 @@ import {
   extractCandidateLookupTerms,
   resolveFastDictionaryGrounding,
 } from './aiPerformance.js';
+import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  extractGoogleVerificationToken,
+  resolveCanonicalBaseUrl,
+} from './seoHelpers.js';
 import type {
   AiExplanationMode,
   AppSettingsState,
@@ -4174,57 +4180,48 @@ CONTOH KALIMAT BUATAN AI
     }
   });
 
+  // --------------------------------------------------------------------------
+  // SEO ENDPOINTS (robots.txt, sitemap.xml & Google Search Console verification)
+  // Mounted on both root and /api/* so Vercel rewrites serve XML/TXT properly.
+  // --------------------------------------------------------------------------
+  app.get(['/robots.txt', '/api/robots.txt'], (req, res) => {
+    const baseUrl = resolveCanonicalBaseUrl(req);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.type('text/plain; charset=utf-8').send(buildRobotsTxt(baseUrl));
+  });
+
+  app.get(['/sitemap.xml', '/api/sitemap.xml'], (req, res) => {
+    try {
+      const baseUrl = resolveCanonicalBaseUrl(req);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.type('application/xml; charset=utf-8').send(buildSitemapXml(baseUrl, CURATED_POPULAR_SLUGS));
+    } catch (err) {
+      res.status(500).send(`<!-- ${(err as Error).message} -->`);
+    }
+  });
+
+  app.get(/^\/(?:api\/)?(google[a-zA-Z0-9_-]+\.html)$/, (req, res, next) => {
+    const requestedFile = req.params[0];
+    const configured = extractGoogleVerificationToken(
+      process.env.GOOGLE_SITE_VERIFICATION || process.env.VITE_GOOGLE_SITE_VERIFICATION
+    );
+    if (
+      configured.htmlFilename &&
+      requestedFile &&
+      requestedFile.toLowerCase() === configured.htmlFilename.toLowerCase()
+    ) {
+      res.type('text/html; charset=utf-8').send(`google-site-verification: ${configured.htmlFilename}`);
+      return;
+    }
+    next();
+  });
+
   // Fallback JSON 404 for unknown /api/* paths so API clients never receive HTML
   app.use('/api', (req, res) => {
     res.status(404).json({
       error: `Endpoint API tidak ditemukan (${req.method} ${req.originalUrl || req.url}).`,
       code: 'API_ROUTE_NOT_FOUND',
     });
-  });
-
-  // --------------------------------------------------------------------------
-  // SEO ENDPOINTS (robots.txt & sitemap.xml)
-  // --------------------------------------------------------------------------
-  app.get('/robots.txt', (_req, res) => {
-    res.type('text/plain').send(
-      [
-        'User-agent: *',
-        'Allow: /',
-        'Disallow: /admin',
-      ].join('\n')
-    );
-  });
-
-  app.get('/sitemap.xml', async (req, res) => {
-    try {
-      const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(
-        /\/$/,
-        ''
-      );
-      const staticPaths = ['/', '/kamus', '/jelajahi', '/bank-kosakata', '/pembelajaran', '/permainan'];
-      const urls = [
-        ...staticPaths.map(
-          (p) =>
-            `<url><loc>${baseUrl}${p}</loc><changefreq>weekly</changefreq><priority>${
-              p === '/' ? '1.0' : '0.8'
-            }</priority></url>`
-        ),
-        ...CURATED_POPULAR_SLUGS.map(
-          (slug) =>
-            `<url><loc>${baseUrl}/kamus/${encodeURIComponent(
-              slug
-            )}</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>`
-        ),
-      ].join('');
-
-      res
-        .type('application/xml')
-        .send(
-          `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`
-        );
-    } catch (err) {
-      res.status(500).send(`<!-- ${(err as Error).message} -->`);
-    }
   });
 
   return app;

@@ -1,6 +1,6 @@
 import type { AppSectionItem, DictionaryEntry, WordEntry } from '../types/kamus';
 
-const BASE_TITLE = 'EduZone KAMUS – Kamus Bahasa Indonesia Cerdas & Pembelajaran Interaktif';
+const BASE_TITLE = 'EduZone KAMUS – Kamus Bahasa Indonesia & Belajar Kosakata';
 const BASE_DESC =
   'Temukan makna kata Bahasa Indonesia, sinonim, antonim, peribahasa, permainan kosakata, dan asisten EduZone AI Bahasa secara gratis.';
 

@@ -13,6 +13,10 @@ import {
   extractCandidateLookupTerms,
   resolveFastDictionaryGrounding,
 } from './aiPerformance';
+import {
+  extractGoogleVerificationToken,
+  resolveCanonicalBaseUrl,
+} from './seoHelpers';
 import { formatHttpErrorMessage } from '../src/services/apiClient';
 
 function createMockRes() {
@@ -406,5 +410,101 @@ test('AI grounding helpers prioritize real target words, enforce time budget, an
     thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
   });
 });
+
+test('SEO routes (sitemap.xml, robots.txt, Google Search Console verification) work via Vercel rewrites and ignore localhost APP_URL in prod', async () => {
+  assert.equal(
+    resolveCanonicalBaseUrl(
+      {
+        headers: {
+          'x-forwarded-proto': 'https',
+          'x-forwarded-host': 'eduzone-kamus.vercel.app',
+        },
+      },
+      'http://localhost:3000'
+    ),
+    'https://eduzone-kamus.vercel.app'
+  );
+
+  assert.deepEqual(
+    extractGoogleVerificationToken('<meta name="google-site-verification" content="AbCdEfGh123456" />'),
+    { metaToken: 'AbCdEfGh123456', htmlFilename: null }
+  );
+  assert.deepEqual(extractGoogleVerificationToken('google1234abcd5678.html'), {
+    metaToken: null,
+    htmlFilename: 'google1234abcd5678.html',
+  });
+
+  const vercelConfig = JSON.parse(
+    fs.readFileSync(path.resolve(process.cwd(), 'vercel.json'), 'utf8')
+  ) as { rewrites: Array<{ source: string; destination: string }> };
+
+  assert.ok(
+    vercelConfig.rewrites.some(
+      (r) => r.source === '/sitemap.xml' && r.destination === '/api/index?__vercel_path=sitemap.xml'
+    )
+  );
+  assert.ok(
+    vercelConfig.rewrites.some(
+      (r) => r.source === '/robots.txt' && r.destination === '/api/index?__vercel_path=robots.txt'
+    )
+  );
+  const spaFallback = vercelConfig.rewrites.find((r) => r.destination === '/index.html');
+  assert.ok(spaFallback?.source.includes('sitemap\\.xml'));
+  assert.ok(spaFallback?.source.includes('robots\\.txt'));
+
+  // Test robots.txt and sitemap.xml served through api/index Vercel handler
+  const robotsReq = Object.assign(new EventEmitter(), {
+    method: 'GET',
+    url: '/api/index?__vercel_path=robots.txt',
+    query: { __vercel_path: 'robots.txt' },
+    headers: {
+      'x-forwarded-proto': 'https',
+      'x-forwarded-host': 'eduzone-kamus.vercel.app',
+    },
+  });
+  const robotsRes = createMockRes();
+  await apiIndexHandler(robotsReq as never, robotsRes as never);
+  assert.equal(robotsRes.statusCode, 200);
+  assert.match(robotsRes.body, /Sitemap:\s*https:\/\/eduzone-kamus\.vercel\.app\/sitemap\.xml/);
+
+  const sitemapReq = Object.assign(new EventEmitter(), {
+    method: 'GET',
+    url: '/api/index?__vercel_path=sitemap.xml',
+    query: { __vercel_path: 'sitemap.xml' },
+    headers: {
+      'x-forwarded-proto': 'https',
+      'x-forwarded-host': 'eduzone-kamus.vercel.app',
+    },
+  });
+  const sitemapRes = createMockRes();
+  await apiIndexHandler(sitemapReq as never, sitemapRes as never);
+  assert.equal(sitemapRes.statusCode, 200);
+  assert.match(sitemapRes.headers['content-type'] || '', /application\/xml/);
+  assert.match(sitemapRes.body, /<loc>https:\/\/eduzone-kamus\.vercel\.app\/bank-kosakata<\/loc>/);
+  assert.match(sitemapRes.body, /<loc>https:\/\/eduzone-kamus\.vercel\.app\/kamus\/karunia<\/loc>/);
+
+  // Test dynamic HTML verification file via GOOGLE_SITE_VERIFICATION env var
+  const prevVerif = process.env.GOOGLE_SITE_VERIFICATION;
+  process.env.GOOGLE_SITE_VERIFICATION = 'google99887766aabb.html';
+  try {
+    const verifReq = Object.assign(new EventEmitter(), {
+      method: 'GET',
+      url: '/api/index?__vercel_path=google99887766aabb.html',
+      query: { __vercel_path: 'google99887766aabb.html' },
+      headers: {},
+    });
+    const verifRes = createMockRes();
+    await apiIndexHandler(verifReq as never, verifRes as never);
+    assert.equal(verifRes.statusCode, 200);
+    assert.equal(verifRes.body, 'google-site-verification: google99887766aabb.html');
+  } finally {
+    if (prevVerif === undefined) {
+      delete process.env.GOOGLE_SITE_VERIFICATION;
+    } else {
+      process.env.GOOGLE_SITE_VERIFICATION = prevVerif;
+    }
+  }
+});
+
 
 
