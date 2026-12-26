@@ -38,6 +38,8 @@ export class DictionaryService {
   private rateLimitLimit: number | null = null;
   private rateLimitResetAt: string | null = null;
   private rateLimitedUntilMs = 0;
+  private upstreamBlockedUntilMs = 0;
+  private consecutiveUpstreamFailures = 0;
   private readonly recentErrors: ExternalDictionaryStats['recentErrors'] = [];
 
   constructor(options?: {
@@ -134,6 +136,33 @@ export class DictionaryService {
     }
   }
 
+  private isUpstreamCircuitOpen(): boolean {
+    return this.nowFn() < this.upstreamBlockedUntilMs;
+  }
+
+  private recordUpstreamSuccess(): void {
+    this.consecutiveUpstreamFailures = 0;
+    this.upstreamBlockedUntilMs = 0;
+  }
+
+  private recordUpstreamFailure(statusCode?: number, errorCode?: string): void {
+    this.consecutiveUpstreamFailures += 1;
+    // Immediately cool down on edge blocks (403) so searches fall back fast instead of stalling
+    if (statusCode === 403) {
+      this.upstreamBlockedUntilMs = this.nowFn() + 60_000;
+      return;
+    }
+    if (
+      this.consecutiveUpstreamFailures >= 2 &&
+      (errorCode === 'timeout' ||
+        errorCode === 'network_error' ||
+        errorCode === 'provider_unavailable' ||
+        (typeof statusCode === 'number' && statusCode >= 500))
+    ) {
+      this.upstreamBlockedUntilMs = this.nowFn() + 30_000;
+    }
+  }
+
   async clearCache(providerId?: ExternalProviderId): Promise<void> {
     if (!providerId) {
       await this.cache.clear();
@@ -202,6 +231,17 @@ export class DictionaryService {
         };
       }
 
+      if (this.isUpstreamCircuitOpen()) {
+        return {
+          status: 'error',
+          query: cleanQuery,
+          items: [],
+          message: SERVICE_UNAVAILABLE_MESSAGE,
+          source,
+          cacheStatus: 'bypass',
+        };
+      }
+
       const gate = this.checkAndRecordRateLimit(provider.config.rateLimitPerMinute);
       if (!gate.allowed) {
         const msg = `Layanan kamus sedang sibuk. Silakan coba lagi dalam ${gate.retryAfterSec} detik.`;
@@ -236,6 +276,7 @@ export class DictionaryService {
       }
 
       if (searchRes.kind === 'error') {
+        this.recordUpstreamFailure(searchRes.statusCode, searchRes.errorCode);
         const msg = searchRes.message || SERVICE_UNAVAILABLE_MESSAGE;
         this.recordError(cleanQuery, searchRes.errorCode || 'upstream_error', msg, searchRes.statusCode);
         return {
@@ -248,6 +289,7 @@ export class DictionaryService {
         };
       }
 
+      this.recordUpstreamSuccess();
       this.cache.setSearch(provider.config.name, cleanQuery, limit, searchRes.items, searchTtlMs);
       if (searchRes.items.length === 0) {
         this.notFoundCount += 1;
@@ -366,7 +408,20 @@ export class DictionaryService {
         }
       }
 
-      // 3. Rate limit check before hitting provider
+      // 3. Skip immediately if upstream circuit breaker is open (e.g. edge 403 block or outage)
+      if (this.isUpstreamCircuitOpen()) {
+        return {
+          status: 'error',
+          query: cleanQuery,
+          entry: null,
+          suggestions: [],
+          message: SERVICE_UNAVAILABLE_MESSAGE,
+          source,
+          cacheStatus: 'bypass',
+        };
+      }
+
+      // 4. Rate limit check before hitting provider
       const gate = this.checkAndRecordRateLimit(provider.config.rateLimitPerMinute);
       if (!gate.allowed) {
         const msg = `Layanan kamus sedang mencapai batas permintaan. Silakan coba lagi dalam ${gate.retryAfterSec} detik.`;
@@ -390,6 +445,7 @@ export class DictionaryService {
       this.updateRateState(wordRes);
 
       if (wordRes.kind === 'not_modified' && staleCached?.entry) {
+        this.recordUpstreamSuccess();
         const expiresAtMs =
           nowMs + Math.min(configuredTtlMs, (wordRes.maxAgeSeconds || ttlMinutes * 60) * 1000);
         const expiresAtIso = new Date(expiresAtMs).toISOString();
@@ -406,13 +462,15 @@ export class DictionaryService {
           etag: wordRes.etag || staleCached.etag,
           expiresAtMs,
         });
-        await this.cache.recordMetadata(
-          provider.config.name,
-          slug,
-          refreshedEntry.source.sourceUrl,
-          'hit',
-          expiresAtIso
-        );
+        void this.cache
+          .recordMetadata(
+            provider.config.name,
+            slug,
+            refreshedEntry.source.sourceUrl,
+            'hit',
+            expiresAtIso
+          )
+          .catch(() => {});
         return {
           status: 'found',
           query: cleanQuery,
@@ -425,6 +483,7 @@ export class DictionaryService {
       }
 
       if (wordRes.kind === 'found' && wordRes.entry) {
+        this.recordUpstreamSuccess();
         const maxAgeMs = wordRes.maxAgeSeconds ? wordRes.maxAgeSeconds * 1000 : configuredTtlMs;
         const expiresAtMs = nowMs + Math.min(configuredTtlMs, maxAgeMs);
         const expiresAtIso = new Date(expiresAtMs).toISOString();
@@ -440,13 +499,15 @@ export class DictionaryService {
           etag: wordRes.etag,
           expiresAtMs,
         });
-        await this.cache.recordMetadata(
-          provider.config.name,
-          slug,
-          finalEntry.source.sourceUrl,
-          'hit',
-          expiresAtIso
-        );
+        void this.cache
+          .recordMetadata(
+            provider.config.name,
+            slug,
+            finalEntry.source.sourceUrl,
+            'hit',
+            expiresAtIso
+          )
+          .catch(() => {});
         return {
           status: 'found',
           query: cleanQuery,
@@ -475,19 +536,22 @@ export class DictionaryService {
       }
 
       if (wordRes.kind === 'error') {
+        this.recordUpstreamFailure(wordRes.statusCode, wordRes.errorCode);
         this.recordError(
           cleanQuery,
           wordRes.errorCode || 'upstream_error',
           wordRes.message || SERVICE_UNAVAILABLE_MESSAGE,
           wordRes.statusCode
         );
-        await this.cache.recordMetadata(
-          provider.config.name,
-          slug,
-          `${source.sourceUrl}/${encodeURIComponent(slug)}`,
-          'error',
-          new Date(nowMs + 60_000).toISOString()
-        );
+        void this.cache
+          .recordMetadata(
+            provider.config.name,
+            slug,
+            `${source.sourceUrl}/${encodeURIComponent(slug)}`,
+            'error',
+            new Date(nowMs + 60_000).toISOString()
+          )
+          .catch(() => {});
         return {
           status: 'error',
           query: cleanQuery,
@@ -544,13 +608,15 @@ export class DictionaryService {
                   etag: detailRes.etag,
                   expiresAtMs,
                 });
-                await this.cache.recordMetadata(
-                  provider.config.name,
-                  slug,
-                  resolvedEntry.source.sourceUrl,
-                  'hit',
-                  expiresAtIso
-                );
+                void this.cache
+                  .recordMetadata(
+                    provider.config.name,
+                    slug,
+                    resolvedEntry.source.sourceUrl,
+                    'hit',
+                    expiresAtIso
+                  )
+                  .catch(() => {});
                 return {
                   status: 'found',
                   query: cleanQuery,
@@ -582,13 +648,15 @@ export class DictionaryService {
         suggestions,
         expiresAtMs: notFoundExpiryMs,
       });
-      await this.cache.recordMetadata(
-        provider.config.name,
-        slug,
-        `${provider.config.baseUrl}/search?q=${encodeURIComponent(cleanQuery)}`,
-        'not_found',
-        notFoundExpiryIso
-      );
+      void this.cache
+        .recordMetadata(
+          provider.config.name,
+          slug,
+          `${provider.config.baseUrl}/search?q=${encodeURIComponent(cleanQuery)}`,
+          'not_found',
+          notFoundExpiryIso
+        )
+        .catch(() => {});
 
       return {
         status: 'not_found',

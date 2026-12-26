@@ -190,7 +190,7 @@ export class KamusDaringProvider implements DictionaryProvider {
 
     const safeLimit = Math.max(1, Math.min(12, opts?.limit ?? 8));
     const endpoint = `${this.config.baseUrl}/search?q=${encodeURIComponent(clean)}&limit=${safeLimit}`;
-    const timeoutMs = opts?.timeoutMs ?? 5000;
+    const timeoutMs = opts?.timeoutMs ?? 2500;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -305,7 +305,7 @@ export class KamusDaringProvider implements DictionaryProvider {
     }
 
     const endpoint = `${this.config.baseUrl}/words/${encodeURIComponent(cleanSlug)}`;
-    const timeoutMs = opts?.timeoutMs ?? 5000;
+    const timeoutMs = opts?.timeoutMs ?? 2500;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 

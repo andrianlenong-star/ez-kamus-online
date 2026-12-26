@@ -2,6 +2,16 @@ import { useEffect, useState } from 'react';
 import { liveDictionaryService } from '../services/kamusService';
 import type { DictionarySearchItem } from '../types/kamus';
 
+interface CachedSuggestionResult {
+  suggestions: DictionarySearchItem[];
+  didYouMean: DictionarySearchItem[];
+  expiresAt: number;
+}
+
+const suggestionCache = new Map<string, CachedSuggestionResult>();
+const SUGGESTION_CACHE_TTL_MS = 5 * 60_000;
+const MAX_CACHE_ENTRIES = 120;
+
 export function useDictionarySearch(query: string) {
   const [suggestions, setSuggestions] = useState<DictionarySearchItem[]>([]);
   const [didYouMean, setDidYouMean] = useState<DictionarySearchItem[]>([]);
@@ -18,6 +28,16 @@ export function useDictionarySearch(query: string) {
       return;
     }
 
+    const cacheKey = trimmed.toLowerCase();
+    const cached = suggestionCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      setSuggestions(cached.suggestions);
+      setDidYouMean(cached.didYouMean);
+      setError(null);
+      setIsLoading(false);
+      return;
+    }
+
     const controller = new AbortController();
     setIsLoading(true);
     setError(null);
@@ -25,8 +45,19 @@ export function useDictionarySearch(query: string) {
     const timer = setTimeout(async () => {
       try {
         const data = await liveDictionaryService.suggest(trimmed, controller.signal);
-        setSuggestions(data.suggestions || []);
-        setDidYouMean(data.didYouMean || []);
+        const nextSuggestions = data.suggestions || [];
+        const nextDidYouMean = data.didYouMean || [];
+        if (suggestionCache.size >= MAX_CACHE_ENTRIES && !suggestionCache.has(cacheKey)) {
+          const oldestKey = suggestionCache.keys().next().value;
+          if (oldestKey) suggestionCache.delete(oldestKey);
+        }
+        suggestionCache.set(cacheKey, {
+          suggestions: nextSuggestions,
+          didYouMean: nextDidYouMean,
+          expiresAt: Date.now() + SUGGESTION_CACHE_TTL_MS,
+        });
+        setSuggestions(nextSuggestions);
+        setDidYouMean(nextDidYouMean);
         setError(null);
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') return;
@@ -41,7 +72,7 @@ export function useDictionarySearch(query: string) {
           setIsLoading(false);
         }
       }
-    }, 280);
+    }, 180);
 
     return () => {
       clearTimeout(timer);

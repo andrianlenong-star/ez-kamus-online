@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  AlertTriangle,
   BookOpen,
   Compass,
   Gamepad2,
@@ -204,23 +203,6 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
             </button>
           </div>
         </header>
-
-        {schemaError && (
-          <div
-            role="alert"
-            className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 lg:px-8"
-          >
-            <div className="mx-auto flex max-w-6xl items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-              <div>
-                <p className="font-semibold">Konfigurasi Skema Basis Data Supabase Diperlukan</p>
-                <p className="mt-0.5 text-amber-900">
-                  {schemaError} Setelah menjalankan migrasi SQL, muat ulang halaman atau buka Dasbor Admin untuk mengisi data editorial awal.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Main Viewport */}
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">

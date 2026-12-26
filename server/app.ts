@@ -47,6 +47,8 @@ import {
   getSupabaseAdmin,
   isAuthSupabaseConfigured,
   isServerSupabaseConfigured,
+  isSupabaseCircuitOpen,
+  isSupabaseNetworkError,
   verifySupabaseUserFromHeader,
 } from './supabaseAdmin.js';
 import {
@@ -156,7 +158,7 @@ function resolveSafeGeminiModel(raw?: string): string {
     trimmed.startsWith('sk-') ||
     !/^(models\/)?gemini-[a-z0-9.-]+$/i.test(trimmed)
   ) {
-    return 'gemini-4-hydrogen';
+    return 'gemini-helium';
   }
   return trimmed.replace(/^models\//i, '');
 }
@@ -292,18 +294,24 @@ async function getVocabularyBankSource(includeUnpublished = false): Promise<{
   tableReady: boolean;
   storage: 'supabase' | 'seed_pending_migration' | 'local';
 }> {
-  if (isServerSupabaseConfigured) {
-    const res = await fetchSupabaseVocabularyEntries({ includeUnpublished });
-    if (res.tableReady) {
-      return { entries: res.entries, tableReady: true, storage: 'supabase' };
+  if (isServerSupabaseConfigured && !isSupabaseCircuitOpen()) {
+    try {
+      const res = await fetchSupabaseVocabularyEntries({ includeUnpublished });
+      if (res.tableReady) {
+        return { entries: res.entries, tableReady: true, storage: 'supabase' };
+      }
+      return {
+        entries: includeUnpublished
+          ? devVocabularyEntries
+          : devVocabularyEntries.filter((e) => e.isPublished),
+        tableReady: false,
+        storage: 'seed_pending_migration',
+      };
+    } catch (err) {
+      if (!isSupabaseNetworkError(err)) {
+        throw err;
+      }
     }
-    return {
-      entries: includeUnpublished
-        ? devVocabularyEntries
-        : devVocabularyEntries.filter((e) => e.isPublished),
-      tableReady: false,
-      storage: 'seed_pending_migration',
-    };
   }
   return {
     entries: includeUnpublished
@@ -337,17 +345,31 @@ async function getCombinedGameQuestionBank(options: {
   includeInactive?: boolean;
   skipAutoSync?: boolean;
 }): Promise<GameQuestionFull[]> {
-  const baseQuestions = isServerSupabaseConfigured
-    ? await fetchSupabaseGameQuestions({
+  let baseQuestions: GameQuestionFull[];
+  if (isServerSupabaseConfigured && !isSupabaseCircuitOpen()) {
+    try {
+      baseQuestions = await fetchSupabaseGameQuestions({
         gameType: options.gameType,
         includeInactive: options.includeInactive,
         skipAutoSync: options.skipAutoSync,
-      })
-    : devQuestions.filter(
+      });
+    } catch (err) {
+      if (!isSupabaseNetworkError(err)) {
+        throw err;
+      }
+      baseQuestions = devQuestions.filter(
         (q) =>
           (!options.gameType || q.gameType === options.gameType) &&
           (options.includeInactive || (q.isActive !== false && q.isPublished !== false))
       );
+    }
+  } else {
+    baseQuestions = devQuestions.filter(
+      (q) =>
+        (!options.gameType || q.gameType === options.gameType) &&
+        (options.includeInactive || (q.isActive !== false && q.isPublished !== false))
+    );
+  }
 
   const supplementEligible: GameType[] = [
     'sinonim_challenge',
@@ -390,11 +412,25 @@ const CURATED_POPULAR_SLUGS = [
   'kreativitas',
 ];
 
+let cachedActiveSettings: { value: AppSettingsState; expiresAtMs: number } | null = null;
+function invalidateCachedSettings(): void {
+  cachedActiveSettings = null;
+}
+
 async function getActiveDictionarySettings(): Promise<AppSettingsState> {
-  if (isServerSupabaseConfigured) {
-    return fetchSupabaseSettings().catch(() => devSettings);
+  if (!isServerSupabaseConfigured || isSupabaseCircuitOpen()) {
+    return devSettings;
   }
-  return devSettings;
+  const now = Date.now();
+  if (cachedActiveSettings && cachedActiveSettings.expiresAtMs > now) {
+    return cachedActiveSettings.value;
+  }
+  const value = await fetchSupabaseSettings().catch(() => devSettings);
+  cachedActiveSettings = {
+    value,
+    expiresAtMs: now + 60_000,
+  };
+  return value;
 }
 
 // Simple sliding-window rate limiter for AI endpoint (per minute)
@@ -485,42 +521,59 @@ function pruneStaleGameSessions(): void {
 }
 
 export function triggerStartupBackgroundSync(): void {
-  if (!isServerSupabaseConfigured) return;
+  if (!isServerSupabaseConfigured || isSupabaseCircuitOpen()) return;
 
-  syncGameQuestionBankToSupabase()
-    .then((res) => {
-      if (res.questionsInserted > 0) {
-        console.log(
-          `EduZone KAMUS: Auto-synced ${res.questionsInserted} game questions to Supabase (total ${res.totalAfterSync}).`
-        );
+  // Single fast connectivity probe before firing background editorial syncs
+  checkSupabaseSchemaReady()
+    .then((probe) => {
+      if (probe.unreachable || !probe.ready || isSupabaseCircuitOpen()) {
+        return;
       }
-    })
-    .catch((err) => {
-      console.warn('Warning auto-syncing game questions on startup:', (err as Error).message);
-    });
 
-  syncLearningModulesToSupabase()
-    .then((res) => {
-      if (res.learningInserted > 0) {
-        console.log(
-          `EduZone KAMUS: Auto-synced ${res.learningInserted} learning materials to Supabase (total ${res.totalAfterSync}).`
-        );
-      }
-    })
-    .catch((err) => {
-      console.warn('Warning auto-syncing learning modules on startup:', (err as Error).message);
-    });
+      syncGameQuestionBankToSupabase()
+        .then((res) => {
+          if (res.questionsInserted > 0) {
+            console.log(
+              `EduZone KAMUS: Auto-synced ${res.questionsInserted} game questions to Supabase (total ${res.totalAfterSync}).`
+            );
+          }
+        })
+        .catch((err) => {
+          if (!isSupabaseNetworkError(err)) {
+            console.warn('Warning auto-syncing game questions on startup:', (err as Error).message);
+          }
+        });
 
-  syncVocabularyEntriesToSupabase()
-    .then((res) => {
-      if (res.tableReady && res.inserted > 0) {
-        console.log(
-          `EduZone KAMUS: Auto-synced ${res.inserted} vocabulary bank entries to Supabase (total ${res.totalAfterSync}).`
-        );
-      }
+      syncLearningModulesToSupabase()
+        .then((res) => {
+          if (res.learningInserted > 0) {
+            console.log(
+              `EduZone KAMUS: Auto-synced ${res.learningInserted} learning materials to Supabase (total ${res.totalAfterSync}).`
+            );
+          }
+        })
+        .catch((err) => {
+          if (!isSupabaseNetworkError(err)) {
+            console.warn('Warning auto-syncing learning modules on startup:', (err as Error).message);
+          }
+        });
+
+      syncVocabularyEntriesToSupabase()
+        .then((res) => {
+          if (res.tableReady && res.inserted > 0) {
+            console.log(
+              `EduZone KAMUS: Auto-synced ${res.inserted} vocabulary bank entries to Supabase (total ${res.totalAfterSync}).`
+            );
+          }
+        })
+        .catch((err) => {
+          if (!isSupabaseNetworkError(err)) {
+            console.warn('Warning auto-syncing vocabulary bank on startup:', (err as Error).message);
+          }
+        });
     })
-    .catch((err) => {
-      console.warn('Warning auto-syncing vocabulary bank on startup:', (err as Error).message);
+    .catch(() => {
+      // Ignore unreachable Supabase during startup probe
     });
 }
 
@@ -644,10 +697,14 @@ export function createApp(): Express {
 
   app.get('/api/categories', async (req, res) => {
     try {
-      if (isServerSupabaseConfigured) {
-        const categories = await fetchSupabaseCategories([]);
-        res.json({ categories: categories.length > 0 ? categories : devCategories });
-        return;
+      if (isServerSupabaseConfigured && !isSupabaseCircuitOpen()) {
+        try {
+          const categories = await fetchSupabaseCategories([]);
+          res.json({ categories: categories.length > 0 ? categories : devCategories });
+          return;
+        } catch (err) {
+          if (!isSupabaseNetworkError(err)) throw err;
+        }
       }
       res.json({ categories: devCategories });
     } catch (err) {
@@ -1321,17 +1378,21 @@ export function createApp(): Express {
       const moduleCode = String(req.query.moduleCode || '').trim().toUpperCase();
       const difficulty = String(req.query.difficulty || '');
 
-      if (isServerSupabaseConfigured) {
-        const modules = await fetchSupabaseLearningModules({
-          moduleCode: moduleCode || undefined,
-          difficulty: difficulty || undefined,
-          includeUnpublished: false,
-        });
-        res.json({
-          catalog: LEARNING_MODULE_CATALOG,
-          modules,
-        });
-        return;
+      if (isServerSupabaseConfigured && !isSupabaseCircuitOpen()) {
+        try {
+          const modules = await fetchSupabaseLearningModules({
+            moduleCode: moduleCode || undefined,
+            difficulty: difficulty || undefined,
+            includeUnpublished: false,
+          });
+          res.json({
+            catalog: LEARNING_MODULE_CATALOG,
+            modules,
+          });
+          return;
+        } catch (err) {
+          if (!isSupabaseNetworkError(err)) throw err;
+        }
       }
 
       let items = devLearning.filter((m) => m.isPublished !== false);
@@ -1986,10 +2047,14 @@ export function createApp(): Express {
 
   app.get('/api/games/leaderboard', async (req, res) => {
     try {
-      if (isServerSupabaseConfigured) {
-        const leaderboard = await fetchSupabaseLeaderboard();
-        res.json({ leaderboard });
-        return;
+      if (isServerSupabaseConfigured && !isSupabaseCircuitOpen()) {
+        try {
+          const leaderboard = await fetchSupabaseLeaderboard();
+          res.json({ leaderboard });
+          return;
+        } catch (err) {
+          if (!isSupabaseNetworkError(err)) throw err;
+        }
       }
 
       const board = Object.values(devUsers)
@@ -2269,12 +2334,10 @@ export function createApp(): Express {
 
     try {
       const [authUser, settings, vocabBank] = await Promise.all([
-        isServerSupabaseConfigured
-          ? verifySupabaseUserFromHeader(req.headers.authorization)
+        isServerSupabaseConfigured && !isSupabaseCircuitOpen()
+          ? verifySupabaseUserFromHeader(req.headers.authorization).catch(() => null)
           : Promise.resolve(null),
-        isServerSupabaseConfigured
-          ? fetchSupabaseSettings().catch(() => devSettings)
-          : Promise.resolve(devSettings),
+        getActiveDictionarySettings(),
         getVocabularyBankForAi(),
       ]);
 
@@ -2282,8 +2345,8 @@ export function createApp(): Express {
       const todayStr = new Date().toISOString().slice(0, 10);
 
       const [usedToday, groundedEntry] = await Promise.all([
-        isServerSupabaseConfigured
-          ? countTodaySupabaseAiRequests(authUser?.userId || null, `guest-${clientKey}`)
+        isServerSupabaseConfigured && !isSupabaseCircuitOpen()
+          ? countTodaySupabaseAiRequests(authUser?.userId || null, `guest-${clientKey}`).catch(() => 0)
           : Promise.resolve(
               devAiLogs.filter(
                 (l) => l.userKey === clientKey && l.createdAt.startsWith(todayStr)
@@ -2391,9 +2454,9 @@ CONTOH KALIMAT BUATAN AI
 
       let response;
       const modelsToTry =
-        GEMINI_MODEL === 'gemini-3.1-flash-lite'
-          ? ['gemini-3.1-flash-lite']
-          : [GEMINI_MODEL, 'gemini-3.1-flash-lite'];
+        GEMINI_MODEL === 'gemini-3.5-flash-lite'
+          ? ['gemini-3.5-flash-lite']
+          : [GEMINI_MODEL, 'gemini-3.5-flash-lite'];
 
       let lastAiError: unknown = null;
       for (let i = 0; i < modelsToTry.length; i++) {
@@ -4045,6 +4108,7 @@ CONTOH KALIMAT BUATAN AI
           },
           adminUserId
         );
+        invalidateCachedSettings();
         res.json({ settings: saved });
         return;
       }
@@ -4117,6 +4181,7 @@ CONTOH KALIMAT BUATAN AI
           },
           adminUserId
         );
+        invalidateCachedSettings();
         const stats = await dictionaryService.getStats(saved.externalProvider);
         res.json({
           settings: {

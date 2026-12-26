@@ -6,7 +6,9 @@ import type {
   DictionarySense,
   DictionarySource,
 } from '../../src/types/kamus.js';
+import { SEED_VOCABULARY_BANK } from '../../src/data/seedVocabularyBank.js';
 import { slugifyWord } from '../../src/utils/dictionaryEngine.js';
+import { isSupabaseCircuitOpen, markSupabaseUnreachable } from '../supabaseAdmin.js';
 import { normalizeSearchQuery, normalizeWordSlug, stripHtmlTags } from './dictionaryNormalizer.js';
 
 const GEMINI_FALLBACK_SOURCE: DictionarySource = {
@@ -53,7 +55,7 @@ function resolveSafeGeminiModel(raw?: string): string {
     trimmed.startsWith('sk-') ||
     !/^(models\/)?gemini-[a-z0-9.-]+$/i.test(trimmed)
   ) {
-    return 'gemini-4-hydrogen';
+    return 'gemini-helium';
   }
   return trimmed.replace(/^models\//i, '');
 }
@@ -209,6 +211,7 @@ export async function lookupWordInSupabase(
   rawQueryOrSlug: string,
   opts?: { fetchFn?: typeof fetch; timeoutMs?: number }
 ): Promise<DictionaryEntry | null> {
+  if (!opts?.fetchFn && isSupabaseCircuitOpen()) return null;
   const cfg = getSupabaseRestConfig();
   if (!cfg) return null;
 
@@ -218,7 +221,7 @@ export async function lookupWordInSupabase(
 
   const fetchFn = opts?.fetchFn || fetch;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts?.timeoutMs ?? 2800);
+  const timer = setTimeout(() => controller.abort(), opts?.timeoutMs ?? 1200);
 
   try {
     const safeClean = clean.replace(/[(),*]/g, '');
@@ -250,6 +253,7 @@ export async function lookupWordInSupabase(
     if (!Array.isArray(rows) || rows.length === 0) return null;
     return mapSupabaseRestRowToEntry(rows[0]);
   } catch {
+    if (!opts?.fetchFn) markSupabaseUnreachable();
     return null;
   } finally {
     clearTimeout(timer);
@@ -260,6 +264,7 @@ export async function searchWordsInSupabase(
   rawQuery: string,
   opts?: { limit?: number; fetchFn?: typeof fetch; timeoutMs?: number }
 ): Promise<{ items: DictionarySearchItem[]; exactEntry: DictionaryEntry | null }> {
+  if (!opts?.fetchFn && isSupabaseCircuitOpen()) return { items: [], exactEntry: null };
   const cfg = getSupabaseRestConfig();
   if (!cfg) return { items: [], exactEntry: null };
 
@@ -270,7 +275,7 @@ export async function searchWordsInSupabase(
   const limit = Math.max(1, Math.min(12, opts?.limit ?? 8));
   const fetchFn = opts?.fetchFn || fetch;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts?.timeoutMs ?? 2800);
+  const timer = setTimeout(() => controller.abort(), opts?.timeoutMs ?? 1200);
 
   try {
     const safePattern = clean.replace(/[(),*%]/g, '');
@@ -323,6 +328,7 @@ export async function searchWordsInSupabase(
 
     return { items, exactEntry };
   } catch {
+    if (!opts?.fetchFn) markSupabaseUnreachable();
     return { items: [], exactEntry: null };
   } finally {
     clearTimeout(timer);
@@ -423,19 +429,24 @@ Berikan entri kamus Bahasa Indonesia yang akurat sesuai kaidah KBBI dan EYD V da
       });
       const primaryModel = resolveSafeGeminiModel(process.env.GEMINI_MODEL);
       const models =
-        primaryModel === 'gemini-3.1-flash-lite'
-          ? ['gemini-3.1-flash-lite']
-          : [primaryModel, 'gemini-3.1-flash-lite'];
+        primaryModel === 'gemini-3.5-flash-lite'
+          ? ['gemini-3.5-flash-lite']
+          : [primaryModel, 'gemini-3.5-flash-lite'];
 
-      const timeoutMs = opts?.timeoutMs ?? 4800;
+      const timeoutMs = opts?.timeoutMs ?? 6500;
 
       for (let i = 0; i < models.length; i++) {
         try {
+          const modelName = models[i];
+          const thinkingLevel =
+            /^gemini-helium/i.test(modelName) || /^gemini-3/i.test(modelName)
+              ? ThinkingLevel.MINIMAL
+              : ThinkingLevel.LOW;
           const genPromise = ai.models.generateContent({
-            model: models[i],
+            model: modelName,
             contents: prompt,
             config: {
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              thinkingConfig: { thinkingLevel },
               responseMimeType: 'application/json',
               responseSchema: {
                 type: Type.OBJECT,
@@ -665,3 +676,68 @@ export function entryToSearchItem(
     preview: entry.senses[0]?.definition || '',
   };
 }
+
+export function searchInstantFallbackSuggestions(
+  rawQuery: string,
+  limit = 7
+): DictionarySearchItem[] {
+  const clean = normalizeSearchQuery(rawQuery).toLowerCase();
+  if (clean.length < 2) return [];
+
+  const results: DictionarySearchItem[] = [];
+  const seenSlugs = new Set<string>();
+  const now = Date.now();
+
+  const pushItem = (item: DictionarySearchItem) => {
+    if (!item.slug || seenSlugs.has(item.slug)) return;
+    seenSlugs.add(item.slug);
+    results.push(item);
+  };
+
+  // 1. Check cached Gemini dictionary fallback entries (exact & prefix)
+  for (const record of geminiFallbackCache.values()) {
+    if (record.expiresAtMs <= now || !record.entry) continue;
+    const hw = record.entry.headword.toLowerCase();
+    if (hw === clean || hw.startsWith(clean) || hw.includes(clean)) {
+      pushItem(entryToSearchItem(record.entry, hw === clean ? 'exact' : 'prefix'));
+      if (results.length >= limit) return results;
+    }
+  }
+
+  // 2. Match curated Vocabulary Bank headwords instantaneously (0ms)
+  const prefixMatches: DictionarySearchItem[] = [];
+  const containsMatches: DictionarySearchItem[] = [];
+
+  for (const v of SEED_VOCABULARY_BANK) {
+    if (!v.isPublished) continue;
+    const hw = v.headword.trim();
+    const hwLower = hw.toLowerCase();
+    if (hwLower === clean || hwLower.startsWith(clean)) {
+      prefixMatches.push({
+        slug: slugifyWord(hw),
+        headword: hw,
+        syllables: hw,
+        match: hwLower === clean ? 'exact' : 'prefix',
+        note: v.category || v.entryType,
+        preview: v.meaning,
+      });
+    } else if (hwLower.includes(clean)) {
+      containsMatches.push({
+        slug: slugifyWord(hw),
+        headword: hw,
+        syllables: hw,
+        match: 'related',
+        note: v.category || v.entryType,
+        preview: v.meaning,
+      });
+    }
+  }
+
+  for (const item of [...prefixMatches, ...containsMatches]) {
+    pushItem(item);
+    if (results.length >= limit) break;
+  }
+
+  return results;
+}
+

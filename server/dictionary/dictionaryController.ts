@@ -5,6 +5,7 @@ import {
   entryToSearchItem,
   generateDictionaryFallbackWithGemini,
   lookupWordInSupabase,
+  searchInstantFallbackSuggestions,
   searchWordsInSupabase,
 } from './dictionaryFallback.js';
 
@@ -203,6 +204,18 @@ export function createDictionaryRouter(deps: DictionaryControllerDeps): Router {
         return;
       }
 
+      // Fast fallback for autocomplete: never block typing on multi-second LLM calls
+      const instantItems = searchInstantFallbackSuggestions(q, 7);
+      if (instantItems.length > 0) {
+        res.status(200).json({
+          suggestions: instantItems,
+          didYouMean: [],
+          source: searchOutcome.source,
+          message: '',
+        });
+        return;
+      }
+
       const supabaseRes = await searchWordsInSupabase(q, { limit: 7 }).catch(() => ({
         items: [],
         exactEntry: null,
@@ -215,29 +228,6 @@ export function createDictionaryRouter(deps: DictionaryControllerDeps): Router {
           message: '',
         });
         return;
-      }
-
-      const upstreamFailed =
-        searchOutcome.status === 'error' || searchOutcome.status === 'rate_limited';
-      if (upstreamFailed && q.length >= 3) {
-        const aiRes = await generateDictionaryFallbackWithGemini(q).catch(() => ({
-          entry: null,
-          suggestions: [],
-        }));
-        if (aiRes.suggestions.length > 0 || aiRes.entry) {
-          res.status(200).json({
-            suggestions:
-              aiRes.suggestions.length > 0
-                ? aiRes.suggestions
-                : aiRes.entry
-                  ? [entryToSearchItem(aiRes.entry, 'exact')]
-                  : [],
-            didYouMean: [],
-            source: aiRes.entry?.source || searchOutcome.source,
-            message: '',
-          });
-          return;
-        }
       }
 
       res.status(200).json({

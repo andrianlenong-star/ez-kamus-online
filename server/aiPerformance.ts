@@ -170,11 +170,11 @@ export async function resolveFastDictionaryGrounding(
 export function buildGeminiThinkingConfig(model: string): {
   thinkingConfig?: { thinkingLevel: ThinkingLevel };
 } {
+  if (/^gemini-helium/i.test(model) || /^gemini-3/i.test(model)) {
+    return { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } };
+  }
   if (/^gemini-4-/i.test(model)) {
     return { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } };
-  }
-  if (/^gemini-3/i.test(model)) {
-    return { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } };
   }
   return {};
 }

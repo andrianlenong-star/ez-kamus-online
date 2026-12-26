@@ -1,5 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { getSupabaseAdmin } from './supabaseAdmin.js';
+import {
+  getSupabaseAdmin,
+  isSupabaseCircuitOpen,
+  isSupabaseNetworkError,
+} from './supabaseAdmin.js';
 import { SEED_CATEGORIES } from '../src/data/seedDictionary.js';
 import { SEED_LEARNING_MODULES } from '../src/data/seedLearning.js';
 import { SEED_GAME_QUESTIONS } from '../src/data/seedGames.js';
@@ -91,31 +95,51 @@ function requireClient(): SupabaseClient {
   return sb;
 }
 
-export async function checkSupabaseSchemaReady(): Promise<{ ready: boolean; error?: string }> {
+export async function checkSupabaseSchemaReady(): Promise<{
+  ready: boolean;
+  error?: string;
+  unreachable?: boolean;
+}> {
   const sb = getSupabaseAdmin();
   if (!sb) return { ready: false, error: 'Supabase belum dikonfigurasi.' };
-  const checks = await Promise.all([
-    sb.from('user_profiles').select('id').limit(1),
-    sb.from('learning_contents').select('id').limit(1),
-    sb.from('game_questions').select('id').limit(1),
-    sb.from('vocabulary_entries').select('id').limit(1),
-  ]);
-  for (const res of checks) {
-    if (res.error || res.status >= 400) {
-      if (isMissingTableError(res.error) || res.status === 404) {
+  if (isSupabaseCircuitOpen()) {
+    return { ready: true, unreachable: true };
+  }
+  try {
+    const checks = await Promise.all([
+      sb.from('user_profiles').select('id').limit(1),
+      sb.from('learning_contents').select('id').limit(1),
+      sb.from('game_questions').select('id').limit(1),
+      sb.from('vocabulary_entries').select('id').limit(1),
+    ]);
+    for (const res of checks) {
+      if (res.error || res.status >= 400) {
+        if (isSupabaseNetworkError(res.error?.message)) {
+          return { ready: true, unreachable: true };
+        }
+        if (isMissingTableError(res.error) || res.status === 404) {
+          return {
+            ready: false,
+            error:
+              'Skema tabel Supabase belum dimigrasi lengkap. Jalankan /supabase/migrations/009_production_schema_completeness.sql di SQL Editor Supabase.',
+          };
+        }
         return {
           ready: false,
-          error:
-            'Skema tabel Supabase belum dimigrasi lengkap. Jalankan /supabase/migrations/009_production_schema_completeness.sql di SQL Editor Supabase.',
+          error: res.error?.message || `Gagal memeriksa tabel Supabase (HTTP ${res.status}).`,
         };
       }
-      return {
-        ready: false,
-        error: res.error?.message || `Gagal memeriksa tabel Supabase (HTTP ${res.status}).`,
-      };
     }
+    return { ready: true };
+  } catch (err) {
+    if (isSupabaseNetworkError(err)) {
+      return { ready: true, unreachable: true };
+    }
+    return {
+      ready: false,
+      error: (err as Error)?.message || 'Gagal memeriksa tabel Supabase.',
+    };
   }
-  return { ready: true };
 }
 
 function mapSupabaseWordRow(row: Record<string, unknown>): WordEntry {
@@ -358,6 +382,7 @@ export class SupabaseExternalCacheStore implements ExternalCacheMetadataStore {
     providerName: string,
     wordSlug: string
   ): Promise<ExternalCacheMetadataRecord | null> {
+    if (isSupabaseCircuitOpen()) return null;
     const sb = requireClient();
     const { data, error } = await sb
       .from('external_dictionary_cache')
@@ -383,6 +408,9 @@ export class SupabaseExternalCacheStore implements ExternalCacheMetadataStore {
   async upsertMetadata(
     record: Omit<ExternalCacheMetadataRecord, 'id'>
   ): Promise<ExternalCacheMetadataRecord> {
+    if (isSupabaseCircuitOpen()) {
+      return { id: `mem-${Date.now()}`, ...record };
+    }
     const sb = requireClient();
     const { data, error } = await sb
       .from('external_dictionary_cache')
@@ -418,6 +446,7 @@ export class SupabaseExternalCacheStore implements ExternalCacheMetadataStore {
   }
 
   async listMetadata(limit = 50): Promise<ExternalCacheMetadataRecord[]> {
+    if (isSupabaseCircuitOpen()) return [];
     const sb = requireClient();
     const { data, error } = await sb
       .from('external_dictionary_cache')
@@ -440,6 +469,7 @@ export class SupabaseExternalCacheStore implements ExternalCacheMetadataStore {
   }
 
   async clearMetadata(providerName?: string): Promise<void> {
+    if (isSupabaseCircuitOpen()) return;
     const sb = requireClient();
     let query = sb.from('external_dictionary_cache').delete();
     if (providerName) {
