@@ -155,24 +155,9 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
               : 'border-slate-200 bg-white text-slate-600'
           }`}
         >
-          {isSyncedToSupabase ? 'Tersinkronisasi ke Akun Supabase' : 'Mode Tamu (Lokal Peramban)'}
+          {isSyncedToSupabase ? 'Tersinkronisasi ke Akun Supabase' : 'Tersimpan di Peramban'}
         </span>
       </div>
-
-      {!isSyncedToSupabase && isSupabaseConfigured && onOpenProfile && (
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 sm:flex-row sm:items-center">
-          <p className="text-xs leading-relaxed text-slate-700">
-            Anda sedang menggunakan <strong>Mode Tamu</strong>. Favorit tersimpan sementara di peramban ini. Masuk atau daftar gratis agar favorit tersimpan permanen di akun Anda.
-          </p>
-          <button
-            type="button"
-            onClick={onOpenProfile}
-            className="shrink-0 rounded-xl bg-[#0F294A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#163A6B]"
-          >
-            Masuk / Daftar Gratis
-          </button>
-        </div>
-      )}
 
       {totalFavorites > 0 && (
         <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
@@ -356,48 +341,6 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
         </div>
       )}
 
-      {searchHistory.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-[#0F294A]">Riwayat Pencarian Terakhir</h2>
-            {onClearHistory && (
-              <button
-                type="button"
-                onClick={onClearHistory}
-                className="text-xs font-semibold text-red-700 hover:underline"
-              >
-                Hapus Semua Riwayat
-              </button>
-            )}
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {searchHistory.map((item, idx) => (
-              <div
-                key={`${item.query}-${item.searchedAt}-${idx}`}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 pl-3 pr-1.5 py-1.5 text-xs font-medium text-slate-800"
-              >
-                <button
-                  type="button"
-                  onClick={() => onSearchTerm(item.query)}
-                  className="hover:text-blue-700"
-                >
-                  {item.query}
-                </button>
-                {onRemoveHistoryItem && (
-                  <button
-                    type="button"
-                    aria-label={`Hapus riwayat ${item.query}`}
-                    onClick={() => onRemoveHistoryItem(item.query)}
-                    className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-700"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   );
 };
@@ -1910,7 +1853,7 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
             onClick={onSuccessRedirect}
             className="rounded-xl bg-[#0F294A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#163A6B]"
           >
-            Lanjutkan ke Profil Saya
+            Kembali ke Beranda
           </button>
         </div>
       ) : !hasRecoverySession ? (
@@ -1920,14 +1863,14 @@ export const ResetPasswordView: React.FC<ResetPasswordViewProps> = ({
             className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
           >
             {recoveryVerifyError ||
-              'Sesi pemulihan kata sandi tidak ditemukan atau tautan sudah kedaluwarsa. Silakan ajukan permintaan baru melalui menu Lupa Sandi di halaman Profil Saya.'}
+              'Sesi pemulihan kata sandi tidak ditemukan atau tautan sudah kedaluwarsa.'}
           </div>
           <button
             type="button"
             onClick={onBackToProfile}
             className="rounded-xl bg-[#0F294A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#163A6B]"
           >
-            Ajukan Pemulihan di Profil Saya
+            Kembali ke Beranda
           </button>
         </div>
       ) : (

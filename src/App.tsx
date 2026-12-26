@@ -9,7 +9,6 @@ import { GamesView } from './components/GamesView';
 import { VocabularyBankView } from './components/VocabularyBankView';
 import {
   FavoritesView,
-  ProfileView,
   ResetPasswordView,
 } from './components/FavoritesAndProfileView';
 import { AdminDashboardView } from './components/AdminDashboardView';
@@ -106,7 +105,7 @@ function parseRouteFromPath(pathname: string): {
   }
   if (clean === '/permainan') return { section: 'permainan' };
   if (clean === '/favorit') return { section: 'favorit' };
-  if (clean === '/profil') return { section: 'profil' };
+  if (clean === '/profil') return { section: 'beranda' };
   if (clean === '/reset-password') return { section: 'reset-password' };
   if (clean === '/admin') return { section: 'admin' };
   return { section: 'not-found' };
@@ -732,9 +731,9 @@ export default function App() {
           setFavoriteVocabIds(readLocalVocabFavoriteIds());
           setSearchHistory(readLocalSearchHistory());
           if (event === 'SIGNED_OUT' && activeSectionRef.current === 'admin') {
-            setActiveSection('profil');
-            window.history.replaceState({}, '', '/profil');
-            setRequestedPath('/profil');
+            setActiveSection('beranda');
+            window.history.replaceState({}, '', '/');
+            setRequestedPath('/');
           }
         }
         setAuthLoading(false);
@@ -1202,54 +1201,6 @@ export default function App() {
           onSearchTerm={handleGlobalSearch}
           onRemoveHistoryItem={handleRemoveSearchHistoryItem}
           onClearHistory={handleClearSearchHistory}
-          onOpenProfile={() => navigate('profil')}
-        />
-      )}
-
-      {activeSection === 'profil' && (
-        <ProfileView
-          userProfile={userProfile}
-          favoritesCount={favoriteWords.length + favoriteVocabEntries.length}
-          searchHistory={searchHistory}
-          accessToken={supabaseAccessToken}
-          devAdminToken={devAdminToken}
-          authLoading={authLoading}
-          publicAppUrl={platformStatus?.publicAppUrl ?? null}
-          profileSyncError={profileSyncError}
-          onRetryProfileSync={() => {
-            if (supabaseAccessToken) {
-              loadProfile(supabaseAccessToken, null, sessionUserRef.current);
-              syncUserCollections(supabaseAccessToken);
-            }
-          }}
-          onActivateDevAdmin={handleActivateDevAdmin}
-          onOpenAdmin={() => navigate('admin')}
-          onProfileUpdated={(updated) => setUserProfile(updated)}
-          onSelectHistoryTerm={handleGlobalSearch}
-          onRemoveHistoryItem={handleRemoveSearchHistoryItem}
-          onClearHistory={handleClearSearchHistory}
-          onNavigateSection={(sec) => navigate(sec)}
-          onAuthChanged={() => {
-            if (supabase) {
-              supabase.auth.getSession().then(({ data }) => {
-                const token = data.session?.access_token || null;
-                sessionUserRef.current =
-                  (data.session?.user as MinimalSupabaseUser | undefined) ?? null;
-                setSupabaseAccessToken(token);
-                if (token) {
-                  setProfileSyncError(null);
-                  loadProfile(token, null, sessionUserRef.current);
-                  syncUserCollections(token);
-                } else {
-                  setUserProfile(null);
-                  setProfileSyncError(null);
-                  setFavoriteWords(readLocalFavorites());
-                  setFavoriteVocabIds(readLocalVocabFavoriteIds());
-                  setSearchHistory(readLocalSearchHistory());
-                }
-              });
-            }
-          }}
         />
       )}
 
@@ -1257,8 +1208,8 @@ export default function App() {
         <ResetPasswordView
           hasRecoverySession={hasRecoverySession}
           recoveryVerifyError={recoveryVerifyError}
-          onSuccessRedirect={() => navigate('profil')}
-          onBackToProfile={() => navigate('profil')}
+          onSuccessRedirect={() => navigate('beranda')}
+          onBackToProfile={() => navigate('beranda')}
         />
       )}
 
@@ -1295,10 +1246,10 @@ export default function App() {
             </p>
             <button
               type="button"
-              onClick={() => navigate('profil')}
+              onClick={() => navigate('beranda')}
               className="mt-4 rounded-xl bg-[#0F294A] px-5 py-2.5 text-sm font-semibold text-white"
             >
-              Ke Halaman Profil
+              Kembali ke Beranda
             </button>
           </div>
         ))}

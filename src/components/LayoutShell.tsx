@@ -9,7 +9,6 @@ import {
   Library,
   Menu,
   Sparkles,
-  User,
   X,
 } from 'lucide-react';
 import { QuickSearchBox } from './QuickSearchBox';
@@ -39,7 +38,6 @@ const NAV_ITEMS: Array<{
   { id: 'kamus-ai', label: 'Kamus AI', icon: Sparkles },
   { id: 'permainan', label: 'Permainan', icon: Gamepad2 },
   { id: 'favorit', label: 'Favorit', icon: Heart },
-  { id: 'profil', label: 'Profil Saya', icon: User },
 ];
 
 export const LayoutShell: React.FC<LayoutShellProps> = ({
@@ -184,65 +182,12 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               onSelectSuggestion={(slug) => onNavigate('kamus', slug)}
             />
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigate('profil')}
-              aria-label={userProfile ? `Profil ${userProfile.displayName}` : 'Profil dan Masuk'}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#0F294A] hover:bg-slate-50 whitespace-nowrap shrink-0 sm:px-3.5"
-            >
-              <User className="h-4 w-4 text-blue-600 shrink-0" />
-              <span className="hidden sm:inline">
-                {userProfile ? userProfile.displayName : 'Tamu · Masuk'}
-              </span>
-              <span className="sm:hidden">{userProfile ? 'Profil' : 'Masuk'}</span>
-              {userProfile && (
-                <span className="text-slate-500 tabular-nums">· {userProfile.xp} XP</span>
-              )}
-            </button>
-          </div>
         </header>
 
         {/* Main Viewport */}
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <div className="mx-auto max-w-6xl">{children}</div>
         </main>
-
-        {/* Clean Footer */}
-        <footer className="border-t border-slate-200 bg-white px-4 py-8 sm:px-6 lg:px-8">
-          <div className="mx-auto flex max-w-6xl flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="font-serif text-base font-bold text-[#0F294A]">EduZone KAMUS</p>
-              <p className="mt-1 text-sm text-slate-600">
-                Kenali Kata. Pahami Makna. Kuasai Bahasa.
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Pencarian kamus langsung terhubung ke sumber kamus daring (bukan layanan resmi Badan Bahasa / KBBI) dengan atribusi sumber yang transparan.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-5 text-sm font-medium text-slate-600">
-              <button type="button" onClick={() => onNavigate('kamus')} className="hover:text-[#0F294A]">
-                Kamus
-              </button>
-              <button type="button" onClick={() => onNavigate('jelajahi')} className="hover:text-[#0F294A]">
-                Jelajahi Kata
-              </button>
-              <button type="button" onClick={() => onNavigate('bank-kosakata')} className="hover:text-[#0F294A]">
-                Bank Kosakata
-              </button>
-              <button type="button" onClick={() => onNavigate('pembelajaran')} className="hover:text-[#0F294A]">
-                Pembelajaran
-              </button>
-              <button type="button" onClick={() => onNavigate('kamus-ai')} className="hover:text-[#0F294A]">
-                EduZone AI Bahasa
-              </button>
-              <button type="button" onClick={() => onNavigate('permainan')} className="hover:text-[#0F294A]">
-                Permainan
-              </button>
-            </div>
-          </div>
-        </footer>
       </div>
     </div>
   );

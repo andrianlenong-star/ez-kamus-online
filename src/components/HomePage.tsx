@@ -147,7 +147,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           </p>
           <p className="mt-1 text-xs text-slate-500">
             {isGuestUser
-              ? `${favoritesCount} favorit · Masuk untuk simpan XP`
+              ? `${favoritesCount} favorit tersimpan`
               : `Tingkat ${userLevel} · ${favoritesCount} favorit`}
           </p>
         </div>
