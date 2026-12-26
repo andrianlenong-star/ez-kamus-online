@@ -1,9 +1,0 @@
-{
-  "extends": "../tsconfig.json",
-  "compilerOptions": {
-    "types": ["node"],
-    "lib": ["ES2022", "DOM"],
-    "moduleResolution": "bundler"
-  },
-  "include": ["./**/*.ts", "../server/**/*.ts", "../src/types/**/*.ts"]
-}
