@@ -55,7 +55,7 @@ function resolveSafeGeminiModel(raw?: string): string {
     trimmed.startsWith('sk-') ||
     !/^(models\/)?gemini-[a-z0-9.-]+$/i.test(trimmed)
   ) {
-    return 'gemini-helium';
+    return 'gemini-3.5-flash-lite';
   }
   return trimmed.replace(/^models\//i, '');
 }
@@ -430,10 +430,10 @@ Berikan entri kamus Bahasa Indonesia yang akurat sesuai kaidah KBBI dan EYD V da
       const primaryModel = resolveSafeGeminiModel(process.env.GEMINI_MODEL);
       const models =
         primaryModel === 'gemini-3.5-flash-lite'
-          ? ['gemini-3.5-flash-lite']
+          ? ['gemini-3.5-flash-lite', 'gemini-helium']
           : [primaryModel, 'gemini-3.5-flash-lite'];
 
-      const timeoutMs = opts?.timeoutMs ?? 6500;
+      const timeoutMs = opts?.timeoutMs ?? 6000;
 
       for (let i = 0; i < models.length; i++) {
         try {
@@ -447,6 +447,7 @@ Berikan entri kamus Bahasa Indonesia yang akurat sesuai kaidah KBBI dan EYD V da
             contents: prompt,
             config: {
               thinkingConfig: { thinkingLevel },
+              maxOutputTokens: 700,
               responseMimeType: 'application/json',
               responseSchema: {
                 type: Type.OBJECT,

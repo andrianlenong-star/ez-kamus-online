@@ -102,6 +102,7 @@ export function createDictionaryRouter(deps: DictionaryControllerDeps): Router {
           }
         }
 
+        res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
         res.status(200).json({
           ...searchOutcome,
           entry: primaryEntry,
@@ -142,6 +143,7 @@ export function createDictionaryRouter(deps: DictionaryControllerDeps): Router {
             aiRes.suggestions.length > 0
               ? aiRes.suggestions.slice(0, limit)
               : [entryToSearchItem(aiRes.entry, 'exact')];
+          res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
           res.status(200).json({
             status: 'ok',
             query: searchOutcome.query || q.trim(),
@@ -207,6 +209,7 @@ export function createDictionaryRouter(deps: DictionaryControllerDeps): Router {
       // Fast fallback for autocomplete: never block typing on multi-second LLM calls
       const instantItems = searchInstantFallbackSuggestions(q, 7);
       if (instantItems.length > 0) {
+        res.setHeader('Cache-Control', 'public, s-maxage=1800, stale-while-revalidate=86400');
         res.status(200).json({
           suggestions: instantItems,
           didYouMean: [],
@@ -255,6 +258,7 @@ export function createDictionaryRouter(deps: DictionaryControllerDeps): Router {
         if (recordSearchTerm) {
           recordSearchTerm(req, outcome.entry.headword).catch(() => {});
         }
+        res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
         res.status(200).json(outcome);
         return;
       }
@@ -287,6 +291,7 @@ export function createDictionaryRouter(deps: DictionaryControllerDeps): Router {
           if (recordSearchTerm) {
             recordSearchTerm(req, aiRes.entry.headword).catch(() => {});
           }
+          res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
           res.status(200).json({
             status: 'found',
             query: readableQuery,
